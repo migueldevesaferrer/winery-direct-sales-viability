@@ -21,6 +21,7 @@ dependencies = [
     "lightgbm>=4.7.0",
     "loguru",
     "matplotlib",
+    "mlflow>=3.0,<4",
     "notebook",
     "numpy",
     "pandas",

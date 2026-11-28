@@ -4,6 +4,12 @@
 !/data/sample/**
 /data/external/
 
+# Default MLflow storage if started outside the configured data directory
+/mlruns/
+/mlartifacts/
+/mlflow.db
+/mlflow.db-*
+
 # Classroom reference scripts are not part of this project
 /winery_direct_sales_viability/ejemplos_clase/
 

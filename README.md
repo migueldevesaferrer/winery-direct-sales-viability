@@ -1,97 +1,105 @@
 # Winery Direct Sales Viability
 
-Proyecto académico de análisis y previsión de la venta directa diaria de una bodega.
-El objetivo de modelado es estimar la facturación de los días previstos de apertura
-para apoyar la planificación comercial. Sin información de costes, márgenes u otros
-canales, las predicciones no permiten determinar por sí solas la rentabilidad ni
-decidir el cierre del canal.
+Proyecto académico para apoyar la planificación comercial de la venta directa de
+una bodega mediante la previsión de su facturación diaria. Los resultados se
+expresan como índices, no como importes en euros.
 
 ## Datos y confidencialidad
 
-El histórico real cubre 2022–2025 y se prepara siguiendo las capas Bronze, Silver y
-Gold. Los datos comerciales reales, el informe Power BI y los resultados sensibles
-se mantienen privados. Los índices, gráficos y métricas calculados a partir de datos
-reales también pueden revelar información comercial.
+El histórico de ventas de 2022 a 2025 y los resultados derivados son privados y
+no se incluyen en el repositorio. La carpeta [data/sample](data/sample/README.md)
+contiene datos ficticios para mostrar la estructura de preparación de datos.
 
-El repositorio incluye una [muestra sintética](data/sample/README.md) con la misma
-estructura, pero con ventas, aperturas y festivos ficticios:
+La muestra no tiene días abiertos de todos los días de la semana, por lo que no
+sirve para entrenar el flujo completo sin ampliarla. El archivo Gold real debe
+estar disponible localmente en `data/processed/ventas_gold.csv`.
 
-- `data/sample/raw/RESUMEN CAJA_sintetico.xlsx`: ejemplo Bronze.
-- `data/sample/interim/Ventas Silver_sintetico.xlsx`: ejemplo Silver.
-- `data/sample/processed/ventas_gold_sintetico.csv`: ejemplo Gold.
+## Preparación y ejecución
 
-La muestra sirve para ilustrar el formato; sus resultados no describen la bodega.
-El detalle de la preparación está en [Datos y preparación](docs/entregas/02_datos_y_preparación.md).
-
-## Preparación del entorno
-
-El proyecto utiliza `uv` y Python 3.13.14:
+Con Docker Desktop instalado y en ejecución, desde la raíz del proyecto:
 
 ```powershell
-uv sync
-uv run jupyter lab
+docker compose up --build
 ```
 
-Los notebooks de modelado requieren el Gold real local
-`data/processed/ventas_gold.csv`; no se distribuye con el repositorio. El notebook
-de EDA también permite usar la muestra sintética configurando `EDA_DATASET` antes de
-iniciar Jupyter desde la raíz:
+Compose inicia MLflow y ejecuta el flujo completo: prepara los datos, evalúa las
+30 combinaciones exploradas, registra los modelos y genera la previsión del
+champion. La primera ejecución puede tardar bastante. En las siguientes se
+reutilizan los pasos completados si no han cambiado los datos, el código ni las
+dependencias. El progreso y los modelos se conservan en un volumen local de
+Docker, separado de cualquier instalación local previa de MLflow.
+
+La interfaz de MLflow está en [localhost:5000](http://localhost:5000). Los CSV
+para Power BI se guardan en `data/salidas`. El forecast predeterminado cubre
+diciembre de 2026 y enero de 2027; las variables `WINERY_INICIO` y `WINERY_FIN`
+permiten cambiar el periodo en formato `AAAA-MM-DD`.
+
+El forecast se sustituye al generarlo de nuevo. Los CSV de evaluación acumulan
+ejecuciones: utiliza `run_id` para distinguirlas.
+La predicción incluye todas las fechas, suponiendo que la tienda abre todos los
+días; el modelo no predice cierres. El champion asigna el mismo índice a cada
+fecha con el mismo día de la semana. No utiliza el mes ni los festivos.
+
+Para detener los servicios conservando los resultados:
 
 ```powershell
-$env:EDA_DATASET = "data\sample\processed\ventas_gold_sintetico.csv"
-uv run jupyter lab
+docker compose down
 ```
 
-La variable de entorno anterior afecta al EDA, no a los notebooks de modelado.
+El Gold se monta en el contenedor en modo de solo lectura y no se incluye en la
+imagen. Los datos, modelos y resultados locales, incluidos sus índices, son
+sensibles y no deben compartirse. El repositorio ignora las salidas bajo `data`
+excepto la muestra sintética.
 
-## Exploración realizada
+## Flujo de MLflow
 
-Los notebooks están ordenados por fase:
+1. [snapshot.py](winery_direct_sales_viability/snapshot.py) identifica y
+   conserva una copia verificable de los datos utilizados.
+2. [features.py](winery_direct_sales_viability/features.py) valida los datos y
+   calcula el índice de ventas, con base 100 en la media diaria de 2022.
+3. [train.py](winery_direct_sales_viability/modeling/train.py) entrena y compara
+   los modelos mediante cortes temporales; [evaluar.py](winery_direct_sales_viability/modeling/evaluar.py)
+   calcula las métricas y exporta los resultados.
+4. [register.py](winery_direct_sales_viability/modeling/register.py) conserva el
+   champion y selecciona automáticamente el challenger por WAPE en 2025 entre
+   evaluaciones comparables; reentrena los modelos con su ventana y los vincula
+   a su evaluación previa.
+5. [predict.py](winery_direct_sales_viability/modeling/predict.py) genera el
+   forecast del champion. [flujo.py](winery_direct_sales_viability/modeling/flujo.py)
+   coordina los pasos anteriores y [tracking.py](winery_direct_sales_viability/modeling/tracking.py)
+   configura MLflow.
 
-1. [EDA](notebooks/01_eda.ipynb): calidad, actividad, evolución y estacionalidad.
-2. [Baselines](notebooks/02_pruebas_baseline.ipynb): mediana por día semanal y otras referencias.
-3. [SARIMAX](notebooks/03_pruebas_SARIMAX.ipynb): configuraciones, interacción y ventanas.
-4. [Prophet](notebooks/04_pruebas_Prophet.ipynb): configuraciones, ventanas y horizontes.
-5. [LightGBM](notebooks/05_pruebas_LightGBM.ipynb): configuraciones, ventanas y horizontes.
-6. [Comparación por día y mes](notebooks/06_comparacion_dias_y_mes.ipynb): errores de las configuraciones ya probadas.
+El champion es la mediana por día de la semana; con los resultados actuales, el
+challenger es LightGBM «Más simple». Al ejecutar el flujo o el script de entrenamiento,
+se revisan los runs del mismo snapshot y se actualiza el challenger si otra
+configuración obtiene menor WAPE. El champion no cambia automáticamente. La
+selección no vigila MLflow continuamente: los runs creados por otras vías se
+revisan en la siguiente ejecución del flujo o del registro. Se usa 2025, ya
+observado; no es una prueba ciega de rendimiento futuro.
+Los modelos registrados se reentrenan hasta 2025: sus métricas anteriores no son
+una evaluación independiente de esas versiones. Los notebooks recogen la
+exploración previa.
 
-El objetivo es el índice de facturación diaria, con base 100 en la venta media de
-los días abiertos de 2022. Los cierres no se consideran ventas cero al entrenar o
-evaluar. Se utilizan cortes temporales en 2023–2024 y una comparación retrospectiva
-del año 2025, entrenando hasta 2024; se evalúan los días que realmente abrieron.
-Como 2025 ya se exploró, esa comparación no es completamente ciega.
+## Tests
 
-Las métricas incluyen WAPE, MAPE y sesgo. Los intervalos son orientativos y no
-garantizan cobertura futura. La comparación por día y mes describe lo ocurrido en
-2025, pero no demuestra que elegir un modelo distinto para cada grupo mejore el
-resultado futuro.
+Las pruebas utilizan datos sintéticos. Con `uv` instalado:
 
-## Flujo MLOps planificado
+```powershell
+uv run pytest -q
+```
 
-MLflow y los siguientes pasos **aún no están implementados**:
-
-- Crear un snapshot privado del Gold, identificado mediante un hash y un catálogo.
-- Construir las variables y ejecutar los experimentos con cortes temporales.
-- Registrar parámetros, métricas y referencia al snapshot en los runs de MLflow.
-- Evaluar y registrar en Model Registry las versiones seleccionadas como
-  `champion` y `challenger`; la mediana semanal y SARIMAX inicial son candidatos
-  provisionales.
-- Reentrenar las versiones seleccionadas con el histórico disponible hasta 2025 y
-  generar una demostración de previsión para días previstos de apertura.
-
-Los resultados de 2025 corresponden a modelos entrenados hasta 2024; no son una
-evaluación independiente de las versiones reentrenadas. El calendario de apertura
-futuro debe conocerse o indicarse como hipótesis. Los snapshots, artefactos y
-resultados reales deberán almacenarse de forma privada.
+La prueba opcional de Docker y otras comprobaciones se describen en
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Organización
 
 ```text
-data/sample/                     Datos sintéticos de las tres capas
+data/sample/                     Datos sintéticos de ejemplo
 docs/entregas/                   Documentación académica
-notebooks/                       EDA, experimentos y comparación de modelos
+notebooks/                       Exploración y pruebas de modelos
 references/                      Consultas Power Query de preparación
-tests/                           Pruebas existentes
-winery_direct_sales_viability/   Código fuente y plantillas de modelado
-pyproject.toml y uv.lock         Dependencias y entorno reproducible
+tests/                           Pruebas automatizadas
+winery_direct_sales_viability/   Preparación y flujo de modelado
+Dockerfile y compose.yaml        Entorno y ejecución con Docker
+pyproject.toml y uv.lock         Dependencias reproducibles
 ```
