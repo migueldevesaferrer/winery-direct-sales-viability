@@ -52,13 +52,24 @@ def comparar(reales: pd.DataFrame, predicciones: pd.DataFrame) -> pd.DataFrame:
 def guardar_csv(datos: pd.DataFrame, destino: Path) -> None:
     """Escribe un CSV UTF-8 con BOM y sustituye el destino al terminar la escritura."""
     destino.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=destino.parent, suffix=".csv", delete=False) as archivo:
-        temporal = Path(archivo.name)
+    temporal = None
     try:
-        datos.to_csv(temporal, index=False, encoding="utf-8-sig", date_format="%Y-%m-%d")
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8-sig", newline="", dir=destino.parent,
+            suffix=".csv", delete=False,
+        ) as archivo:
+            temporal = Path(archivo.name)
+            datos.to_csv(archivo, index=False, date_format="%Y-%m-%d")
+            archivo.flush()
+            # El propietario del directorio montado debe poder leer el CSV privado.
+            if os.name == "posix" and os.geteuid() == 0:
+                propietario = destino.parent.stat().st_uid
+                if propietario != 0:
+                    os.fchown(archivo.fileno(), propietario, -1)
         os.replace(temporal, destino)
     finally:
-        temporal.unlink(missing_ok=True)
+        if temporal is not None:
+            temporal.unlink(missing_ok=True)
 
 
 def anadir_csv(datos: pd.DataFrame, destino: Path) -> None:

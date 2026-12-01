@@ -13,6 +13,9 @@
 - Docker Compose ejecuta el flujo completo con MLflow, datos privados montados
   en lectura y resultados persistentes en `data/salidas`.
 - Integración continua de comprobaciones Python y Docker, y guía de contribución.
+- Firma de entradas y salidas de los modelos registrados y ficha del modelo.
+- Cobertura de tests, auditoría de dependencias y búsqueda de posibles secretos
+  en integración continua.
 
 ### Corregido
 
@@ -21,3 +24,5 @@
 - La preparación de índices sustituye la plantilla de `features.py`.
 - El challenger se selecciona por WAPE de 2025 entre evaluaciones comparables y
   se reentrena con la misma ventana, sin cambiar automáticamente el champion.
+- Los CSV creados por Docker en Linux pertenecen al propietario de la carpeta
+  de salidas, conservando permisos privados.

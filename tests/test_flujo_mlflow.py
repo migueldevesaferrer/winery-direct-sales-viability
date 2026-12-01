@@ -1,4 +1,8 @@
+import os
 from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from types import SimpleNamespace
 
 import mlflow
@@ -8,7 +12,7 @@ import pytest
 
 from winery_direct_sales_viability.features import preparar_features
 from winery_direct_sales_viability.modeling import predict, register, train
-from winery_direct_sales_viability.modeling.evaluar import anadir_csv, metricas
+from winery_direct_sales_viability.modeling.evaluar import anadir_csv, guardar_csv, metricas
 from winery_direct_sales_viability.modeling.tracking import configurar_mlflow
 from winery_direct_sales_viability.snapshot import crear_snapshot, resolver_snapshot
 
@@ -52,6 +56,24 @@ def test_metricas_y_csv(tmp_path):
     assert pd.read_csv(destino)["run_id"].tolist() == ["uno", "dos"]
 
 
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() != 0,
+    reason="La prueba requiere un proceso root en Linux.",
+)
+def test_csv_privado_legible_por_dueno_del_directorio():
+    uid, gid = 12345, 12345
+    with tempfile.TemporaryDirectory() as directorio:
+        os.chown(directorio, uid, gid)
+        destino = Path(directorio) / "forecast.csv"
+        guardar_csv(pd.DataFrame({"indice": [100]}), destino)
+        assert destino.stat().st_uid == uid
+        assert destino.stat().st_mode & 0o777 == 0o600
+        subprocess.run(
+            [sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(destino)],
+            user=uid, group=gid, check=True, capture_output=True, text=True,
+        )
+
+
 def test_cortes_sin_fuga(datos_completos):
     datos = datos_completos
     inicio, fin = pd.Timestamp("2025-01-01"), pd.Timestamp("2025-12-31")
@@ -69,6 +91,11 @@ def test_registro_requiere_evaluacion(tmp_path):
     configurar_mlflow(tmp_path / "mlflow")
     with pytest.raises(ValueError, match="Falta una evaluación completa"):
         register.buscar_evaluacion("snapshot-inexistente", "Baseline", "Mediana día semanal")
+
+
+def test_version_sin_firma_no_se_reutiliza(monkeypatch):
+    monkeypatch.setattr(mlflow.models, "get_model_info", lambda _: SimpleNamespace(signature=None))
+    assert not register.firma_coincide(SimpleNamespace(version="1"), "Baseline")
 
 
 def test_registro_forecast_y_exportacion(tmp_path, monkeypatch, datos_completos):
@@ -91,6 +118,17 @@ def test_registro_forecast_y_exportacion(tmp_path, monkeypatch, datos_completos)
         cliente.set_registered_model_alias(register.NOMBRE_MODELO, alias, version)
     for alias in ("champion", "challenger"):
         opciones = {"sin_festivos": True} if alias == "challenger" else {}
+        version = cliente.get_model_version_by_alias(register.NOMBRE_MODELO, alias)
+        assert register.firma_coincide(version, candidatos[alias == "challenger"][0])
+        modelo = mlflow.pyfunc.load_model(f"models:/{register.NOMBRE_MODELO}/{version.version}")
+        firma = modelo.metadata.signature
+        assert firma is not None
+        entradas = ["fecha"] if alias == "champion" else ["fecha", "es_festivo"]
+        assert firma.inputs.input_names() == entradas
+        assert firma.outputs.input_names() == ["fecha", "indice_predicho"]
+        if alias == "challenger":
+            with pytest.raises(mlflow.exceptions.MlflowException, match="es_festivo"):
+                modelo.predict(pd.DataFrame({"fecha": [pd.Timestamp("2026-01-01")]}))
         salida = predict.predecir("2026-01-30", "2026-02-01", alias, **opciones)
         assert salida["fecha"].tolist() == list(pd.date_range("2026-01-30", "2026-02-01"))
         assert "indice_predicho" in salida and "total" not in salida
@@ -180,6 +218,7 @@ def test_challenger_automatico_filtra_compara_y_conserva_empates(tmp_path, monke
             return str(version.version)
 
     monkeypatch.setattr(register, "registrar", registrar_falso)
+    monkeypatch.setattr(register, "firma_coincide", lambda version, _: version is not None)
     versiones = register.actualizar_candidatos(datos, snapshot)
     assert versiones is not None
     challenger = cliente.get_model_version_by_alias(register.NOMBRE_MODELO, "challenger")
@@ -200,6 +239,16 @@ def test_challenger_automatico_filtra_compara_y_conserva_empates(tmp_path, monke
     challenger = cliente.get_model_version_by_alias(register.NOMBRE_MODELO, "challenger")
     assert cliente.get_run(challenger.run_id).data.tags["run_evaluacion_id"] == nuevo
     assert reproducciones[-1] == nuevo
+
+    monkeypatch.setattr(
+        register, "firma_coincide",
+        lambda version, _: version is not None and str(version.version) != nuevas["champion"],
+    )
+    migradas = register.actualizar_candidatos(datos, snapshot)
+    assert migradas["champion"] != nuevas["champion"]
+    assert migradas["challenger"] == nuevas["challenger"]
+    champion = cliente.get_model_version_by_alias(register.NOMBRE_MODELO, "champion")
+    assert cliente.get_run(champion.run_id).data.tags["run_evaluacion_id"] == reproducciones[-1]
 
 
 def test_evaluacion_unica_deja_registro_pendiente(tmp_path, datos_completos, capsys):

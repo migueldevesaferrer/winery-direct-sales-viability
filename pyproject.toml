@@ -50,3 +50,10 @@ extend-select = ["I"]  # Add import sorting
 known-first-party = ["winery_direct_sales_viability"]
 force-sort-within-sections = true
 
+[dependency-groups]
+dev = [
+    "detect-secrets>=1.5.0",
+    "pip-audit>=2.10.1",
+    "pytest-cov>=7.1.0",
+]
+

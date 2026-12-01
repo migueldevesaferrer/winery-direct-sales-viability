@@ -19,8 +19,14 @@ estar disponible localmente en `data/processed/ventas_gold.csv`.
 Con Docker Desktop instalado y en ejecución, desde la raíz del proyecto:
 
 ```powershell
+New-Item -ItemType Directory -Force data\salidas | Out-Null
 docker compose up --build
 ```
+
+La carpeta de salida debe existir y pertenecer al usuario que ejecuta Docker.
+En Linux puede crearse con `mkdir -p data/salidas`. Los CSV conservan permisos
+privados y, cuando el contenedor se ejecuta como root en Linux, pertenecen al
+propietario de esa carpeta.
 
 Compose inicia MLflow y ejecuta el flujo completo: prepara los datos, evalúa las
 30 combinaciones exploradas, registra los modelos y genera la previsión del
@@ -47,9 +53,9 @@ docker compose down
 ```
 
 El Gold se monta en el contenedor en modo de solo lectura y no se incluye en la
-imagen. Los datos, modelos y resultados locales, incluidos sus índices, son
-sensibles y no deben compartirse. El repositorio ignora las salidas bajo `data`
-excepto la muestra sintética.
+imagen. Los datos de origen, snapshots, modelos y bases de MLflow se conservan
+localmente; la bodega autoriza mostrar los índices y métricas. El repositorio
+ignora las salidas bajo `data` excepto la muestra sintética.
 
 ## Flujo de MLflow
 
@@ -78,18 +84,24 @@ revisan en la siguiente ejecución del flujo o del registro. Se usa 2025, ya
 observado; no es una prueba ciega de rendimiento futuro.
 Los modelos registrados se reentrenan hasta 2025: sus métricas anteriores no son
 una evaluación independiente de esas versiones. Los notebooks recogen la
-exploración previa.
+exploración previa. La [ficha del modelo](docs/model_card.md) resume el uso,
+las métricas y sus limitaciones. Los modelos nuevos se registran con una firma
+de entradas y salidas. Al actualizar los alias, las versiones antiguas sin esa
+firma se reentrenan y registran de nuevo con la misma evaluación, si esta se
+reproduce. La versión anterior no se modifica.
 
 ## Tests
 
 Las pruebas utilizan datos sintéticos. Con `uv` instalado:
 
 ```powershell
-uv run pytest -q
+uv run pytest -q --cov=winery_direct_sales_viability --cov-report=term-missing --cov-fail-under=51
 ```
 
 La prueba opcional de Docker y otras comprobaciones se describen en
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md). CI también revisa las dependencias con
+`pip-audit` y busca posibles secretos en los archivos versionados con
+`detect-secrets`.
 
 ## Organización
 

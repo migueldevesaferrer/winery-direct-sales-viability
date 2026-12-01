@@ -11,6 +11,8 @@ import tempfile
 import mlflow
 from mlflow.entities import Run
 from mlflow.exceptions import MlflowException
+from mlflow.models import ModelSignature
+from mlflow.types.schema import ColSpec, Schema
 import numpy as np
 import pandas as pd
 
@@ -202,6 +204,25 @@ def comprobar_reproduccion(datos: pd.DataFrame, evaluacion: Evaluacion) -> None:
         )
 
 
+def firma_modelo(familia: str) -> ModelSignature:
+    """Define el esquema de entrada y salida de la familia registrada."""
+    entradas = [ColSpec("datetime", "fecha")]
+    if familia != "Baseline":
+        entradas.append(ColSpec("long", "es_festivo"))
+    return ModelSignature(
+        inputs=Schema(entradas),
+        outputs=Schema([ColSpec("datetime", "fecha"), ColSpec("double", "indice_predicho")]),
+    )
+
+
+def firma_coincide(version, familia: str) -> bool:
+    """Comprueba la firma de una versión sin cargar el modelo entrenado."""
+    if version is None:
+        return False
+    info = mlflow.models.get_model_info(f"models:/{NOMBRE_MODELO}/{version.version}")
+    return info.signature == firma_modelo(familia)
+
+
 def registrar(
     datos: pd.DataFrame, snapshot_id: str, familia: str, configuracion: str,
     evaluacion: str, ventana: str = "expansiva",
@@ -234,7 +255,7 @@ def registrar(
         mlflow.set_tags({"tipo": "produccion", "run_evaluacion_id": evaluacion})
         modelo = ModeloCalendario(familia, configuracion, entrenamiento)
         info = mlflow.pyfunc.log_model(
-            name="modelo", python_model=modelo,
+            name="modelo", python_model=modelo, signature=firma_modelo(familia),
             pip_requirements=["mlflow>=3.0,<4", "pandas", "numpy", "statsmodels", "prophet", "lightgbm"],
         )
         version = mlflow.register_model(info.model_uri, NOMBRE_MODELO)
@@ -267,14 +288,21 @@ def actualizar_candidatos(
         campeones[0],
     )
     seleccion = {"champion": champion, "challenger": challenger}
+    reutilizar = {
+        alias: (
+            version_coincide(actuales[alias], snapshot_id, evaluacion)
+            and firma_coincide(actuales[alias], evaluacion.familia)
+        )
+        for alias, evaluacion in seleccion.items()
+    }
     for alias, evaluacion in seleccion.items():
-        if not version_coincide(actuales[alias], snapshot_id, evaluacion):
+        if not reutilizar[alias]:
             comprobar_reproduccion(datos, evaluacion)
     cliente = mlflow.MlflowClient()
     versiones = {}
     for alias, evaluacion in seleccion.items():
         actual = actuales[alias]
-        if version_coincide(actual, snapshot_id, evaluacion):
+        if reutilizar[alias]:
             version = str(actual.version)
         else:
             version = registrar(
@@ -284,7 +312,7 @@ def actualizar_candidatos(
         versiones[alias] = version
     for alias, evaluacion in seleccion.items():
         version = versiones[alias]
-        if not version_coincide(actuales[alias], snapshot_id, evaluacion):
+        if not reutilizar[alias]:
             cliente.set_registered_model_alias(NOMBRE_MODELO, alias, version)
         print(f"{alias}: {evaluacion.familia} / {evaluacion.configuracion} / "
               f"{evaluacion.ventana}; WAPE 2025 {evaluacion.wape:.2f} %; versión {version}")

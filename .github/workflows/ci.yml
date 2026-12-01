@@ -17,7 +17,9 @@ jobs:
           version: "0.13.7"
       - run: uv sync --locked
       - run: uv run ruff check winery_direct_sales_viability tests
-      - run: uv run pytest -q
+      - run: uv run pytest -q --cov=winery_direct_sales_viability --cov-report=term-missing --cov-fail-under=51
+      - run: uv run pip-audit
+      - run: git ls-files -z | xargs -0 uv run detect-secrets-hook
 
   docker:
     runs-on: ubuntu-latest

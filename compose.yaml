@@ -26,6 +26,8 @@ services:
       - type: bind
         source: ${WINERY_SALIDAS:-./data/salidas}
         target: /app/data/salidas
+        bind:
+          create_host_path: false
     command:
       - python
       - -m
