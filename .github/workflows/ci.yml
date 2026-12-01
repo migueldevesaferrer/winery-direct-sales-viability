@@ -19,7 +19,7 @@ jobs:
       - run: uv run ruff check winery_direct_sales_viability tests
       - run: uv run pytest -q --cov=winery_direct_sales_viability --cov-report=term-missing --cov-fail-under=51
       - run: uv run pip-audit
-      - run: git ls-files -z | xargs -0 uv run detect-secrets-hook
+      - run: git ls-files -z | xargs -0 uv run detect-secrets-hook --no-verify --baseline .secrets.baseline
 
   docker:
     runs-on: ubuntu-latest

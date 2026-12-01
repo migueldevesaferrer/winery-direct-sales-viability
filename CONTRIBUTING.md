@@ -9,14 +9,20 @@ uv sync --locked
 uv run ruff check winery_direct_sales_viability tests
 uv run pytest -q --cov=winery_direct_sales_viability --cov-report=term-missing --cov-fail-under=51
 uv run pip-audit
-uv run detect-secrets-hook (git ls-files)
+$env:PYTHONUTF8 = "1"
+uv run detect-secrets-hook --no-verify --baseline .secrets.baseline (git ls-files)
 ```
 
 El umbral de cobertura es el 51 % del paquete, por encima del 50 % de la
 rúbrica; mide código ejecutado, no corrección. La auditoría consulta
 vulnerabilidades conocidas de las dependencias instaladas. El escaneo de
 secretos comprueba los archivos versionados, no el historial de Git ni los
-datos ignorados, y puede requerir revisar posibles falsos positivos.
+datos ignorados. La variable `PYTHONUTF8` evita que Windows omita archivos UTF-8.
+El baseline `.secrets.baseline` contiene únicamente los gráficos PNG existentes
+revisados como falsos positivos; los notebooks siguen sometidos al escaneo.
+Ante un nuevo hallazgo, revísalo antes de actualizar el baseline: nunca añadas
+automáticamente secretos reales como excepciones. El escaneo no intenta
+verificar posibles secretos mediante peticiones de red.
 
 Las pruebas usan datos sintéticos y directorios temporales; no requieren el Gold
 real. La prueba de Docker se omite por defecto. Con Docker Desktop activo:

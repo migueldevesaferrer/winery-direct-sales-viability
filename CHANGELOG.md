@@ -26,3 +26,5 @@
   se reentrena con la misma ventana, sin cambiar automáticamente el champion.
 - Los CSV creados por Docker en Linux pertenecen al propietario de la carpeta
   de salidas, conservando permisos privados.
+- El escáner de secretos reconoce como falsos positivos revisados los gráficos
+  PNG guardados en los notebooks y continúa buscando secretos nuevos.
