@@ -87,6 +87,11 @@ def flujo_aislado(tmp_path, monkeypatch):
     monkeypatch.setattr(flujo.train, "configuraciones", lambda: combinaciones)
     monkeypatch.setattr(flujo.train, "ejecutar", evaluar)
     monkeypatch.setattr(flujo.register, "actualizar_candidatos", actualizar)
+    exportaciones = []
+    monkeypatch.setattr(
+        flujo.dashboard, "exportar",
+        lambda datos, snapshot, destino: exportaciones.append((snapshot, destino)),
+    )
     monkeypatch.setattr(
         flujo, "crear_snapshot",
         lambda ruta: crear_snapshot(ruta, tmp_path / "catalog.json", tmp_path / "snapshots"),
@@ -101,7 +106,10 @@ def flujo_aislado(tmp_path, monkeypatch):
             "fecha": pd.date_range(inicio, fin), "indice_predicho": 100,
         }),
     )
-    return SimpleNamespace(origen=origen, salidas=salidas, runs=runs, versiones=versiones, alias=alias)
+    return SimpleNamespace(
+        origen=origen, salidas=salidas, runs=runs, versiones=versiones,
+        alias=alias, exportaciones=exportaciones,
+    )
 
 
 def test_flujo_reanuda_y_regenera_forecast(flujo_aislado):
@@ -114,6 +122,8 @@ def test_flujo_reanuda_y_regenera_forecast(flujo_aislado):
     flujo.ejecutar(entorno.origen, "2026-12-01", "2026-12-04")
     assert len(entorno.runs) == 4
     assert len(pd.read_csv(entorno.salidas / "forecast.csv")) == 4
+    assert len(entorno.exportaciones) == 2
+    assert entorno.exportaciones[-1][1] == entorno.salidas
 
     datos = pd.read_csv(entorno.origen)
     datos.loc[0, "total"] = 130

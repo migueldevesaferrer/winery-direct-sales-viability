@@ -16,6 +16,8 @@
 - Firma de entradas y salidas de los modelos registrados y ficha del modelo.
 - Cobertura de tests, auditoría de dependencias y búsqueda de posibles secretos
   en integración continua.
+- Tablas resumidas para Power BI: comparación de modelos y predicciones de
+  2025, y previsión semanal del champion.
 
 ### Corregido
 
@@ -28,3 +30,5 @@
   de salidas, conservando permisos privados.
 - El escáner de secretos reconoce como falsos positivos revisados los gráficos
   PNG guardados en los notebooks y continúa buscando secretos nuevos.
+- El CSV de forecast ya no incluye una columna de condición; la previsión sigue
+  suponiendo que la tienda abre.

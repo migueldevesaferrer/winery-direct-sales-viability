@@ -57,7 +57,6 @@ def predecir(
     predicciones = modelo.predict(entradas)
     salida = predicciones.loc[predicciones["fecha"].between(inicio, fin)].copy()
     salida.insert(0, "hipotesis_festivos", hipotesis_festivos)
-    salida.insert(0, "condicion", "si_abre")
     run = cliente.get_run(version.run_id)
     salida.insert(0, "run_evaluacion_id", run.data.tags["run_evaluacion_id"])
     salida.insert(0, "snapshot_id", run.data.params["snapshot_id"])

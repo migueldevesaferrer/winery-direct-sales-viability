@@ -15,6 +15,7 @@
 
 # Local Power BI report may contain confidential sales data
 /reports/Ventas\ 2022-2025.pbix
+/reports/winery_direct_sales_dashboard.pbix
 
 # Mac OS-specific storage files
 .DS_Store

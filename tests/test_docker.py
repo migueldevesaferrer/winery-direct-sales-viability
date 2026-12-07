@@ -118,6 +118,14 @@ def test_mlflow_docker_persiste_al_recrear_contenedor(tmp_path):
         forecast = pd.read_csv(salidas / "forecast.csv")
         assert forecast["fecha"].tolist() == ["2026-12-01", "2026-12-02", "2026-12-03"]
         assert forecast["alias"].eq("champion").all()
+        assert "condicion" not in forecast
+        modelos = pd.read_csv(salidas / "modelos_2025.csv")
+        detalle = pd.read_csv(salidas / "comparacion_diaria_2025.csv")
+        semanal = pd.read_csv(salidas / "forecast_semanal.csv")
+        assert len(modelos) == 4
+        assert set(modelos["familia"]) == {"Baseline", "LightGBM", "Prophet", "SARIMAX"}
+        assert set(detalle["run_id"]) == set(modelos["run_id"])
+        assert semanal["dia_semana_numero"].tolist() == list(range(1, 8))
         metricas_antes = pd.read_csv(salidas / "metricas.csv")
         assert metricas_antes["run_id"].nunique() == 4
         candidatos = metricas_antes[
@@ -140,6 +148,7 @@ def test_mlflow_docker_persiste_al_recrear_contenedor(tmp_path):
         )
         challenger = json.loads(compose("exec", "-T", "mlflow", "python", "-c", consultar).strip().splitlines()[-1])
         assert challenger["evaluacion"] == mejor
+        assert modelos.set_index("papel").loc["challenger", "run_id"] == mejor
         compose("up", "-d")
         esperar_flujo()
         pd.testing.assert_frame_equal(pd.read_csv(salidas / "metricas.csv"), metricas_antes)

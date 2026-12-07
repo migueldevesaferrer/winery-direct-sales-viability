@@ -14,7 +14,7 @@ import pandas as pd
 
 from winery_direct_sales_viability.config import DATA_DIR, PROJ_ROOT
 from winery_direct_sales_viability.features import preparar_features
-from winery_direct_sales_viability.modeling import predict, register, train
+from winery_direct_sales_viability.modeling import dashboard, predict, register, train
 from winery_direct_sales_viability.modeling.evaluar import guardar_csv
 from winery_direct_sales_viability.modeling.tracking import (
     SALIDAS,
@@ -116,6 +116,7 @@ def ejecutar(origen: Path, inicio: str, fin: str) -> None:
     resultado = predict.predecir(inicio, fin, "champion")
     guardar_csv(resultado, SALIDAS / "forecast.csv")
     print(f"Forecast de {len(resultado)} fechas guardado en {SALIDAS / 'forecast.csv'}.", flush=True)
+    dashboard.exportar(datos, snapshot, SALIDAS)
 
 
 def main() -> None:

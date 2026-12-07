@@ -328,7 +328,10 @@ def main() -> None:
     args = parser.parse_args()
     datos = preparar_features(resolver_snapshot(args.snapshot_id))
     configurar_mlflow()
-    actualizar_candidatos(datos, args.snapshot_id)
+    if actualizar_candidatos(datos, args.snapshot_id):
+        from winery_direct_sales_viability.modeling.dashboard import exportar
+
+        exportar(datos, args.snapshot_id)
 
 
 if __name__ == "__main__":

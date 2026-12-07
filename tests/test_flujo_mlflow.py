@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from winery_direct_sales_viability.features import preparar_features
-from winery_direct_sales_viability.modeling import predict, register, train
+from winery_direct_sales_viability.modeling import dashboard, predict, register, train
 from winery_direct_sales_viability.modeling.evaluar import anadir_csv, guardar_csv, metricas
 from winery_direct_sales_viability.modeling.tracking import configurar_mlflow
 from winery_direct_sales_viability.snapshot import crear_snapshot, resolver_snapshot
@@ -132,7 +132,7 @@ def test_registro_forecast_y_exportacion(tmp_path, monkeypatch, datos_completos)
         salida = predict.predecir("2026-01-30", "2026-02-01", alias, **opciones)
         assert salida["fecha"].tolist() == list(pd.date_range("2026-01-30", "2026-02-01"))
         assert "indice_predicho" in salida and "total" not in salida
-        assert salida["condicion"].eq("si_abre").all()
+        assert "condicion" not in salida
         esperado_festivos = "no_aplica" if alias == "champion" else "sin_festivos_desde_fin_entrenamiento"
         assert salida["hipotesis_festivos"].eq(esperado_festivos).all()
         familia = candidatos[alias == "challenger"][0]
@@ -148,6 +148,15 @@ def test_registro_forecast_y_exportacion(tmp_path, monkeypatch, datos_completos)
     forecast = predict.predecir("2026-12-01", "2027-01-31", "champion")
     assert len(forecast) == 62
     assert forecast.groupby(forecast["fecha"].dt.day_of_week)["indice_predicho"].nunique().eq(1).all()
+    dashboard.exportar(datos, snapshot, tmp_path / "dashboard")
+    resumen = pd.read_csv(tmp_path / "dashboard" / "modelos_2025.csv")
+    detalle = pd.read_csv(tmp_path / "dashboard" / "comparacion_diaria_2025.csv")
+    semanal = pd.read_csv(tmp_path / "dashboard" / "forecast_semanal.csv")
+    assert set(resumen["run_id"]) == set(evaluaciones.values())
+    assert set(resumen["papel"]) == {"champion", "challenger"}
+    assert detalle.groupby("run_id").size().eq(datos.loc["2025", "indice"].notna().sum()).all()
+    assert semanal["dia_semana_numero"].tolist() == list(range(1, 8))
+    np.testing.assert_allclose(semanal["indice_predicho"], medianas.to_numpy())
     with pytest.raises(ValueError, match="festivos"):
         predict.predecir("2026-01-30", "2026-02-01", "challenger")
     with pytest.raises(ValueError, match="posterior|después"):
@@ -157,6 +166,77 @@ def test_registro_forecast_y_exportacion(tmp_path, monkeypatch, datos_completos)
     with pytest.raises(ValueError, match="sin hora"):
         predict.predecir("2026-01-30 12:00", "2026-02-01", "champion")
     assert set(pd.read_csv(tmp_path / "salidas" / "metricas.csv")["run_id"]) == set(evaluaciones.values())
+
+
+def test_dashboard_selecciona_por_familia_y_conserva_alias(tmp_path, monkeypatch, datos_completos):
+    observados = datos_completos.loc["2025", "indice"].dropna()
+
+    def evaluacion(run_id, familia, configuracion, ventana, error):
+        detalle = pd.DataFrame({
+            "fecha": observados.index, "indice_real": observados.to_numpy(),
+            "indice_predicho": observados.to_numpy() * (1 + error / 100),
+        })
+        return register.Evaluacion(run_id, familia, configuracion, ventana, error, detalle)
+
+    candidatos = [
+        evaluacion("champ", "Baseline", "Mediana día semanal", "expansiva", 20),
+        evaluacion("baseline-mejor", "Baseline", "Mediana mes y día", "expansiva", 15),
+        evaluacion("chall", "LightGBM", "Más simple", "expansiva", 14),
+        evaluacion("lgb-peor", "LightGBM", "Inicial", "1_ano", 25),
+        evaluacion("prophet", "Prophet", "Tendencia plana", "2_ano", 17),
+        evaluacion("sarimax", "SARIMAX", "SAR semanal", "expansiva", 18),
+    ]
+    monkeypatch.setattr(register, "evaluar_candidatos", lambda *_: candidatos)
+    monkeypatch.setattr(register, "version_coincide", lambda *_: True)
+    runs = {
+        "version-champ": SimpleNamespace(data=SimpleNamespace(
+            tags={"run_evaluacion_id": "champ"}, params={
+                "familia": "Baseline", "configuracion": "Mediana día semanal",
+                "fin_entrenamiento": "2025-12-31",
+            },
+        )),
+        "version-chall": SimpleNamespace(data=SimpleNamespace(
+            tags={"run_evaluacion_id": "chall"}, params={},
+        )),
+    }
+
+    class Cliente:
+        def get_model_version_by_alias(self, nombre, alias):
+            return SimpleNamespace(run_id=f"version-{alias[:5]}")
+
+        def get_run(self, run_id):
+            return runs[run_id]
+
+    monkeypatch.setattr(dashboard.mlflow, "MlflowClient", Cliente)
+    monkeypatch.setattr(
+        predict, "predecir",
+        lambda inicio, fin, alias: pd.DataFrame({
+            "fecha": pd.date_range(inicio, fin),
+            "indice_predicho": 100 + pd.date_range(inicio, fin).day_of_week,
+        }),
+    )
+    dashboard.exportar(datos_completos, "snapshot", tmp_path)
+    modelos = pd.read_csv(tmp_path / "modelos_2025.csv")
+    detalle = pd.read_csv(tmp_path / "comparacion_diaria_2025.csv")
+    semanal = pd.read_csv(tmp_path / "forecast_semanal.csv")
+    assert set(modelos["run_id"]) == {"champ", "baseline-mejor", "chall", "prophet", "sarimax"}
+    assert modelos.set_index("run_id").loc["champ", "papel"] == "champion"
+    assert modelos.set_index("run_id").loc["chall", "papel"] == "challenger"
+    assert modelos.set_index("run_id").loc["prophet", "ventana"] == "2_ano"
+    assert modelos.set_index("run_id").loc["chall", "wape_pct"] == pytest.approx(14)
+    assert set(detalle["run_id"]) == set(modelos["run_id"])
+    assert detalle.groupby("run_id").size().eq(len(observados)).all()
+    assert semanal["dia_semana_numero"].tolist() == list(range(1, 8))
+    assert semanal["indice_predicho"].tolist() == list(range(100, 107))
+
+    runs["version-chall"].data.tags["run_evaluacion_id"] = "run-incomparable"
+    with pytest.raises(ValueError, match="challenger.*evaluación comparable"):
+        dashboard.exportar(datos_completos, "snapshot", tmp_path)
+    runs["version-chall"].data.tags["run_evaluacion_id"] = "chall"
+
+    runs["version-champ"].data.params["configuracion"] = "Mediana mes y día"
+    with pytest.raises(ValueError, match="previsión semanal"):
+        dashboard.exportar(datos_completos, "snapshot", tmp_path)
 
 
 def crear_evaluacion(
@@ -264,6 +344,7 @@ def test_evaluacion_unica_deja_registro_pendiente(tmp_path, datos_completos, cap
 
 def test_entrenamiento_cli_actualiza_challenger(monkeypatch, datos_completos):
     llamadas = []
+    exportaciones = []
     monkeypatch.setattr("sys.argv", [
         "train", "snapshot-sintetico", "--familia", "LightGBM", "--configuracion", "Más simple",
     ])
@@ -273,12 +354,28 @@ def test_entrenamiento_cli_actualiza_challenger(monkeypatch, datos_completos):
     monkeypatch.setattr(train, "ejecutar", lambda *args: "evaluacion")
     monkeypatch.setattr(
         register, "actualizar_candidatos",
-        lambda datos, snapshot, permitir_pendientes: llamadas.append((datos, snapshot, permitir_pendientes)),
+        lambda datos, snapshot, permitir_pendientes: (
+            llamadas.append((datos, snapshot, permitir_pendientes)) or {"champion": "1"}
+        ),
     )
+    monkeypatch.setattr(dashboard, "exportar", lambda datos, snapshot: exportaciones.append((datos, snapshot)))
     train.main()
     assert len(llamadas) == 1
     assert llamadas[0][0] is datos_completos
     assert llamadas[0][1:] == ("snapshot-sintetico", True)
+    assert exportaciones == [(datos_completos, "snapshot-sintetico")]
+
+
+def test_registro_cli_actualiza_dashboard(monkeypatch, datos_completos):
+    exportaciones = []
+    monkeypatch.setattr("sys.argv", ["register", "snapshot-sintetico"])
+    monkeypatch.setattr(register, "resolver_snapshot", lambda _: Path("snapshot"))
+    monkeypatch.setattr(register, "preparar_features", lambda _: datos_completos)
+    monkeypatch.setattr(register, "configurar_mlflow", lambda: None)
+    monkeypatch.setattr(register, "actualizar_candidatos", lambda *_: {"champion": "1"})
+    monkeypatch.setattr(dashboard, "exportar", lambda datos, snapshot: exportaciones.append((datos, snapshot)))
+    register.main()
+    assert exportaciones == [(datos_completos, "snapshot-sintetico")]
 
 
 def test_fallo_al_reentrenar_no_cambia_alias(tmp_path, monkeypatch, datos_completos):

@@ -46,6 +46,33 @@ La predicción incluye todas las fechas, suponiendo que la tienda abre todos los
 días; el modelo no predice cierres. El champion asigna el mismo índice a cada
 fecha con el mismo día de la semana. No utiliza el mes ni los festivos.
 
+Para la página de modelos de Power BI, el flujo también sustituye estos CSV
+resumidos en `data/salidas`:
+
+- `modelos_2025.csv`: champion, challenger y mejor configuración disponible
+  por familia según WAPE de 2025, con ventana, métricas y `run_id`.
+- `comparacion_diaria_2025.csv`: una fila por día abierto y modelo seleccionado,
+  con índices reales y predichos. Relaciónalo con el anterior por `run_id` y
+  selecciona un solo modelo antes de agregar el índice real.
+- `forecast_semanal.csv`: siete índices del champion ordenados de lunes a
+  domingo, sin fechas. Supone apertura; no predice cierres.
+
+El champion y el challenger siempre se incluyen, aunque no sean el mejor de su
+familia. Las configuraciones se comparan sobre el mismo snapshot y los mismos
+días abiertos. La previsión semanal solo es válida para el champion actual de
+mediana semanal; si este cambia a otro tipo de modelo, la exportación avisa
+con un error en lugar de presentar siete valores engañosos.
+
+Para regenerar únicamente estos tres archivos desde el registro local actual:
+
+```powershell
+uv run python -m winery_direct_sales_viability.modeling.dashboard
+```
+
+El flujo Docker utiliza su propio registro, distinto del registro local.
+Los scripts de entrenamiento y registro actualizan los CSV resumidos al
+actualizar los alias.
+
 Para detener los servicios conservando los resultados:
 
 ```powershell
@@ -73,7 +100,8 @@ ignora las salidas bajo `data` excepto la muestra sintética.
 5. [predict.py](winery_direct_sales_viability/modeling/predict.py) genera el
    forecast del champion. [flujo.py](winery_direct_sales_viability/modeling/flujo.py)
    coordina los pasos anteriores y [tracking.py](winery_direct_sales_viability/modeling/tracking.py)
-   configura MLflow.
+   configura MLflow. [dashboard.py](winery_direct_sales_viability/modeling/dashboard.py)
+   prepara las tres tablas resumidas para Power BI.
 
 El champion es la mediana por día de la semana; con los resultados actuales, el
 challenger es LightGBM «Más simple». Al ejecutar el flujo o el script de entrenamiento,

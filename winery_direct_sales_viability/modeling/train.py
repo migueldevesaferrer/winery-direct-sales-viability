@@ -200,7 +200,10 @@ def main() -> None:
         print(f"Run registrado: {run_id}")
     from winery_direct_sales_viability.modeling.register import actualizar_candidatos
 
-    actualizar_candidatos(datos, args.snapshot_id, permitir_pendientes=True)
+    if actualizar_candidatos(datos, args.snapshot_id, permitir_pendientes=True):
+        from winery_direct_sales_viability.modeling.dashboard import exportar
+
+        exportar(datos, args.snapshot_id)
 
 
 if __name__ == "__main__":
