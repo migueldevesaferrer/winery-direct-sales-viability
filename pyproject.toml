@@ -18,16 +18,20 @@ classifiers = [
 dependencies = [
     "ipython",
     "jupyterlab",
+    "lightgbm>=4.7.0",
     "loguru",
     "matplotlib",
+    "mlflow>=3.0,<4",
     "notebook",
     "numpy",
     "pandas",
     "pip",
+    "prophet>=1.5.0",
     "pytest",
     "python-dotenv",
     "ruff",
     "scikit-learn",
+    "statsmodels>=0.15.0",
     "tqdm",
     "typer",
 ]
@@ -45,4 +49,11 @@ extend-select = ["I"]  # Add import sorting
 [tool.ruff.lint.isort]
 known-first-party = ["winery_direct_sales_viability"]
 force-sort-within-sections = true
+
+[dependency-groups]
+dev = [
+    "detect-secrets>=1.5.0",
+    "pip-audit>=2.10.1",
+    "pytest-cov>=7.1.0",
+]
 

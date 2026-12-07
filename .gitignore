@@ -1,5 +1,21 @@
 # Data
-/data/
+/data/*
+!/data/sample/
+!/data/sample/**
+/data/external/
+
+# Default MLflow storage if started outside the configured data directory
+/mlruns/
+/mlartifacts/
+/mlflow.db
+/mlflow.db-*
+
+# Classroom reference scripts are not part of this project
+/winery_direct_sales_viability/ejemplos_clase/
+
+# Local Power BI report may contain confidential sales data
+/reports/Ventas\ 2022-2025.pbix
+/reports/winery_direct_sales_dashboard.pbix
 
 # Mac OS-specific storage files
 .DS_Store

@@ -1,0 +1,43 @@
+services:
+  mlflow:
+    build: .
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - winery-data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+  flujo:
+    build: .
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    volumes:
+      - winery-data:/app/data
+      - type: bind
+        source: ${WINERY_GOLD:-./data/processed/ventas_gold.csv}
+        target: /app/input/ventas_gold.csv
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${WINERY_SALIDAS:-./data/salidas}
+        target: /app/data/salidas
+        bind:
+          create_host_path: false
+    command:
+      - python
+      - -m
+      - winery_direct_sales_viability.modeling.flujo
+      - --datos
+      - /app/input/ventas_gold.csv
+      - --inicio
+      - ${WINERY_INICIO:-2026-12-01}
+      - --fin
+      - ${WINERY_FIN:-2027-01-31}
+
+volumes:
+  winery-data:
