@@ -4,6 +4,16 @@ Proyecto académico para apoyar la planificación comercial de la venta directa 
 una bodega mediante la previsión de su facturación diaria. Los resultados se
 expresan como índices, no como importes en euros.
 
+## Resumen
+
+**Problema.** Apoyar la planificación comercial de la tienda de una bodega previendo su facturación diaria de venta directa, sin exponer importes reales: el objetivo se expresa como un índice con base 100 en la media diaria de los días abiertos de 2022.
+
+**Enfoque.** El flujo prepara un snapshot verificable de los datos, evalúa 30 combinaciones de modelos con cortes temporales, registra champion y challenger en MLflow y exporta la previsión y las tablas de comparación para Power BI. Todo se ejecuta de forma reproducible con Docker; el repositorio incluye tests automatizados y CI.
+
+**Resultado principal.** En la evaluación retrospectiva de 2025 (308 días abiertos, modelos entrenados hasta 2024), el champion —la mediana histórica por día de la semana— obtuvo un WAPE del 26,70 %, ligeramente mejor que el challenger LightGBM «Más simple» (26,78 %). Por eso la previsión operativa usa el champion, sin promocionar automáticamente un modelo más complejo que no mejora el resultado. La previsión predeterminada cubre diciembre de 2026 y enero de 2027, suponiendo que la tienda abre todos los días.
+
+**Alcance.** Es una herramienta académica de apoyo a la planificación, no una decisión automática: no predice cierres, no incorpora mes ni festivos en el champion y los resultados de 2025 son retrospectivos, no una garantía de rendimiento futuro. La ficha completa está en [docs/model_card.md](docs/model_card.md).
+
 ## Datos y confidencialidad
 
 El histórico de ventas de 2022 a 2025 y los resultados derivados son privados y
